@@ -1,60 +1,6 @@
 // Portfolio enhancements: scroll-driven robot guide and the AI video showcase.
 
 (() => {
-  /* ---------------- AI video showcase ---------------- */
-  const LONG_VIDEOS = [
-    { id: "wTdmbLOWvZY", title: "How NVIDIA Went From Gaming Chips to Powering AI (in 60 Seconds)", tag: "Tech explainer" },
-    { id: "DZT5-1GVmpg", title: "I Do Love the Smiths… Made with Higgsfield Genjutsu", tag: "AI animation" },
-    { id: "f1gazCPoVV0", title: "What If You Needed Surgery 30,000 Years Ago?", tag: "History explainer" },
-    { id: "ofBQ4GtGRXw", title: "Why “Just One Video” Turns Into Midnight", tag: "Psychology explainer" },
-    { id: "zNDnXmd9mQ8", title: "Why Were Spartans So Feared? The Dark Truth About Sparta", tag: "History explainer" },
-    { id: "M91RkLhPvfk", title: "What Was Love & Pleasure Like in Ancient Times?", tag: "History explainer" },
-  ];
-  const SHORTS = [
-    { id: "GjwffUlqe9U", title: "If You Sneeze, You Teleport (I Ended Up Flying a Plane)" },
-    { id: "XWBJyQlJ1cY", title: "The Eiffel Tower Was Built to Be Torn Down?!" },
-    { id: "Ja0MSAWnjus", title: "In This Town, You MUST Wave at the Yellow Bus…" },
-    { id: "hSpqe-eIgb0", title: "The War That Saved the Leaning Tower of Pisa" },
-    { id: "XtUCWNuxg_U", title: "Why You Can’t Stop Scrolling" },
-    { id: "aShXOEXeKBk", title: "AI Short" },
-    { id: "3_DP3rXeGJU", title: "Imagine Living Here Under This Beautiful Moon" },
-    { id: "IainCCAYtW8", title: "The Hardest Working Office Cat" },
-    { id: "N1rM1Ns0vpg", title: "Odysseus Survived Troy… But Couldn’t Get Home?!" },
-    { id: "JjCn2Cb8f5s", title: "Cat Fires His Human For Being Late" },
-    { id: "ozwmMqBYaf8", title: "Security Dog Enforces Strict Lobby Access" },
-  ];
-
-  const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const playIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor"/></svg>';
-
-  const card = (video, kind) => `
-    <article class="video-card video-card--${kind}">
-      <button class="video-thumb" type="button" data-video="${esc(video.id)}" data-title="${esc(video.title)}" aria-label="Play video: ${esc(video.title)}">
-        <img src="https://i.ytimg.com/vi/${esc(video.id)}/hqdefault.jpg" alt="" loading="lazy" decoding="async" width="480" height="360">
-        <span class="video-play">${playIcon}</span>
-        ${video.tag ? `<span class="video-tag">${esc(video.tag)}</span>` : ""}
-      </button>
-      <h4>${esc(video.title)}</h4>
-    </article>`;
-
-  const longGrid = document.querySelector("#video-long");
-  const shortsRail = document.querySelector("#video-shorts");
-  if (longGrid) longGrid.innerHTML = LONG_VIDEOS.map((v) => card(v, "long")).join("");
-  if (shortsRail) shortsRail.innerHTML = SHORTS.map((v) => card(v, "short")).join("");
-
-  // Click-to-load player: no third-party iframe until the visitor asks for one.
-  document.addEventListener("click", (event) => {
-    const thumb = event.target.closest(".video-thumb");
-    if (!thumb) return;
-    const frame = document.createElement("iframe");
-    frame.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(thumb.dataset.video)}?autoplay=1&rel=0&playsinline=1`;
-    frame.title = thumb.dataset.title;
-    frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
-    frame.allowFullscreen = true;
-    frame.className = "video-frame";
-    thumb.replaceWith(frame);
-  });
-
   // Featured (self-hosted) AI videos: play inline with native controls.
   document.querySelectorAll(".featured-play").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -72,13 +18,36 @@
     });
   });
 
-  document.querySelectorAll(".rail-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      if (!shortsRail) return;
-      const dir = btn.dataset.rail === "next" ? 1 : -1;
-      shortsRail.scrollBy({ left: dir * shortsRail.clientWidth * 0.8, behavior: "smooth" });
+  // Featured video category filter: pills show only the cards tagged with that category.
+  const filterBar = document.querySelector(".video-filter");
+  if (filterBar) {
+    const pills = filterBar.querySelectorAll(".filter-pill");
+    const cards = document.querySelectorAll(".featured-grid .featured-card");
+    const lead = document.querySelector(".featured-grid .featured-lead");
+    pills.forEach((pill) => {
+      pill.addEventListener("click", () => {
+        const filter = pill.dataset.filter;
+        pills.forEach((other) => {
+          other.classList.toggle("is-active", other === pill);
+          other.setAttribute("aria-pressed", other === pill ? "true" : "false");
+        });
+        let leadVisible = false;
+        cards.forEach((card) => {
+          const categories = (card.dataset.category || "").split(/\s+/);
+          const show = filter === "all" || categories.includes(filter);
+          card.hidden = !show;
+          const video = card.querySelector("video");
+          if (!show) {
+            card.classList.remove("is-playing");
+            if (video) video.pause();
+          } else if (lead && card.closest(".featured-lead") === lead) {
+            leadVisible = true;
+          }
+        });
+        if (lead) lead.hidden = !leadVisible;
+      });
     });
-  });
+  }
 
   /* ---------------- Scroll-driven robot guide ---------------- */
   const bot = document.querySelector(".bot-companion");
@@ -189,11 +158,18 @@
       if (!docked && bubbleText) bubbleText.textContent = "build passing";
     }
     bot.classList.toggle("is-flying", p > 0.02 && p < 0.97);
-    requestAnimationFrame(frame);
+    if (document.visibilityState === 'visible') {
+      rafId = requestAnimationFrame(frame);
+    }
   };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !rafId) rafId = requestAnimationFrame(frame);
+  });
 
   let talkTimer = 0;
   let waveTimer = 0;
+  let rafId = 0;
   const say = (line, wave = true) => {
     if (bubbleText) bubbleText.textContent = line;
     bot.classList.add("is-talking");
@@ -243,4 +219,5 @@
     frame();
     bot.classList.add("is-ready");
   });
+  addEventListener('pagehide', (e) => { if (!e.persisted && rafId) cancelAnimationFrame(rafId); });
 })();
