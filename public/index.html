@@ -999,7 +999,7 @@
     <link rel="stylesheet" href="/editorial.css">
     <link rel="stylesheet" href="/motion.css">
     <link rel="stylesheet" href="/cinematic.css">
-    <link rel="stylesheet" href="/refine.css?v=14">
+    <link rel="stylesheet" href="/refine.css?v=15">
     <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
 </head>
   <body>
@@ -1755,9 +1755,9 @@
       </svg>
       <span class="bot-label" aria-hidden="true">mark.bot · on call</span>
     </button>
-<script src="/refine.js?v=8" defer></script>
+<script src="/refine.js?v=9" defer></script>
 <script src="/editorial.js" defer></script>
-<script type="module" src="/cinematic.js"></script>
+<script type="module" src="/cinematic.js?v=2"></script>
 <script type="module">
   // Fallible 3D bootstrap: any failure leaves the static composition in place.
   const root = document.documentElement;
@@ -1766,7 +1766,7 @@
   root.dataset.scene = 'loading';
   const timer = setTimeout(fallback, 9000);
   canvas.addEventListener('webglcontextlost', () => { root.dataset.scene = 'fallback'; }, { once: true });
-  import('/cinematic-scene.js')
+  import('/cinematic-scene.js?v=2')
     .then(({ start }) => { start(canvas); clearTimeout(timer); requestAnimationFrame(() => { root.dataset.scene = 'ready'; }); })
     .catch((error) => { clearTimeout(timer); console.warn('3D scene unavailable; static background kept.', error); root.dataset.scene = 'fallback'; });
 </script>

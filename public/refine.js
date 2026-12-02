@@ -112,6 +112,18 @@
   let velocity = 0;
   let started = false;
   let docked = false;
+  let facing = 1;
+  let raf = 0;
+  let running = false;
+
+  // Last values written to the DOM, so a resting robot does no layout work.
+  let lastWidth = -1;
+  let lastTransform = "";
+  let lastThrust = "";
+  let lastEye = "";
+  let lastLeftHalf = null;
+  let lastFacing = null;
+  let lastFlying = null;
 
   const roamSize = () => (innerWidth < 768 ? 66 : innerWidth < 1100 ? 92 : 112);
 
@@ -140,14 +152,27 @@
     };
   };
 
-  let facing = 1;
-  const frame = () => {
-    const still = reduce.matches;
+  // Cache the anchor's document-space geometry. Reading it inside the frame
+  // loop forced a layout on every animation frame.
+  let geo = { vw: innerWidth, vh: innerHeight, top: 0, left: 0, width: 0 };
+  const measure = () => {
     const rect = anchor.getBoundingClientRect();
+    geo = { vw: innerWidth, vh: innerHeight, top: rect.top + scrollY, left: rect.left, width: rect.width };
+  };
+
+  function frame() {
+    raf = 0;
+    if (document.hidden) {
+      running = false;
+      return;
+    }
+
+    const still = reduce.matches;
     const goal = still ? dock() : roam();
+    const rectTop = geo.top - scrollY;
 
     // Takeoff progress: the robot leaves its hero spot as the hero scrolls away.
-    const p = clamp((innerHeight * 0.45 - rect.top) / (innerHeight * 0.55), 0, 1);
+    const p = clamp((innerHeight * 0.45 - rectTop) / (innerHeight * 0.55), 0, 1);
     const e = ease(p);
 
     const delta = scrollY - lastScroll;
@@ -157,9 +182,9 @@
     const prevX = cur.x;
     const prevY = cur.y;
     const target = {
-      x: lerp(rect.left, goal.x, e),
-      y: lerp(rect.top, goal.y, e),
-      w: lerp(rect.width, goal.w, e),
+      x: lerp(geo.left, goal.x, e),
+      y: lerp(rectTop, goal.y, e),
+      w: lerp(geo.width, goal.w, e),
       eye: still ? 0 : clamp(velocity * 0.25, -4, 4),
     };
 
@@ -173,24 +198,98 @@
     const speed = Math.hypot(dx, dy);
     // Bank into horizontal motion, pitch slightly with vertical motion.
     cur.r = still ? 0 : lerp(cur.r, clamp(dx * 1.5 + dy * 0.3, -24, 24), 0.15);
-    if (!still && Math.abs(dx) > 1.2) facing = dx < 0 ? -1 : 1;
 
-    bot.style.width = `${cur.w.toFixed(2)}px`;
-    bot.style.transform = `translate3d(${cur.x.toFixed(2)}px, ${cur.y.toFixed(2)}px, 0) rotate(${cur.r.toFixed(2)}deg)`;
-    bot.style.setProperty("--thrust", still ? 0 : clamp(speed / 7, 0, 1).toFixed(3));
-    bot.classList.toggle("is-facing-left", facing < 0);
-    bot.classList.toggle("is-left-half", cur.x + cur.w / 2 < innerWidth / 2);
-    if (eyes) eyes.style.transform = `translateY(${cur.eye.toFixed(2)}px)`;
+    const nextFacing = !still && Math.abs(dx) > 1.2 ? (dx < 0 ? -1 : 1) : facing;
+    if (nextFacing !== lastFacing) {
+      facing = nextFacing;
+      bot.classList.toggle("is-facing-left", facing < 0);
+      lastFacing = facing;
+    }
 
+    // Only touch the DOM when a value actually changed.
+    if (Math.abs(cur.w - lastWidth) > 0.02) {
+      bot.style.width = `${cur.w.toFixed(2)}px`;
+      lastWidth = cur.w;
+    }
+    const transform = `translate3d(${cur.x.toFixed(2)}px, ${cur.y.toFixed(2)}px, 0) rotate(${cur.r.toFixed(2)}deg)`;
+    if (transform !== lastTransform) {
+      bot.style.transform = transform;
+      lastTransform = transform;
+    }
+    const thrust = still ? "0.000" : clamp(speed / 7, 0, 1).toFixed(3);
+    if (thrust !== lastThrust) {
+      bot.style.setProperty("--thrust", thrust);
+      lastThrust = thrust;
+    }
+    const leftHalf = cur.x + cur.w / 2 < geo.vw / 2;
+    if (leftHalf !== lastLeftHalf) {
+      bot.classList.toggle("is-left-half", leftHalf);
+      lastLeftHalf = leftHalf;
+    }
+    if (eyes) {
+      const eye = `translateY(${cur.eye.toFixed(2)}px)`;
+      if (eye !== lastEye) {
+        eyes.style.transform = eye;
+        lastEye = eye;
+      }
+    }
+
+    const isFlying = p > 0.02 && p < 0.97;
+    if (isFlying !== lastFlying) {
+      bot.classList.toggle("is-flying", isFlying);
+      lastFlying = isFlying;
+    }
     const isDocked = p > 0.97;
     if (isDocked !== docked) {
       docked = isDocked;
       bot.classList.toggle("is-roaming", docked);
       if (!docked && bubbleText) bubbleText.textContent = "build passing";
     }
-    bot.classList.toggle("is-flying", p > 0.02 && p < 0.97);
-    requestAnimationFrame(frame);
+
+    // Stop animating once the glide has settled; scroll/resize wakes the loop.
+    const settled =
+      Math.abs(cur.x - target.x) < 0.25 &&
+      Math.abs(cur.y - target.y) < 0.25 &&
+      Math.abs(cur.w - target.w) < 0.25 &&
+      Math.abs(cur.r) < 0.05 &&
+      Math.abs(cur.eye) < 0.05 &&
+      Math.abs(velocity) < 0.05;
+    if (settled) {
+      running = false;
+      return;
+    }
+    raf = requestAnimationFrame(frame);
+  }
+
+  function wake() {
+    if (running || document.hidden) return;
+    running = true;
+    lastScroll = scrollY;
+    raf = requestAnimationFrame(frame);
+  }
+
+  measure();
+
+  let measureQueued = 0;
+  const queueMeasure = () => {
+    if (measureQueued) return;
+    measureQueued = requestAnimationFrame(() => {
+      measureQueued = 0;
+      measure();
+      wake();
+    });
   };
+  // The anchor moves when web fonts land, so re-measure and repaint then.
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(queueMeasure).catch(() => {});
+  addEventListener("resize", queueMeasure, { passive: true });
+  if ("ResizeObserver" in window) new ResizeObserver(queueMeasure).observe(document.body);
+  addEventListener("scroll", wake, { passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      lastScroll = scrollY;
+      wake();
+    }
+  });
 
   let talkTimer = 0;
   let waveTimer = 0;
@@ -240,7 +339,7 @@
 
   updateLabel();
   requestAnimationFrame(() => {
-    frame();
+    wake();
     bot.classList.add("is-ready");
   });
 })();

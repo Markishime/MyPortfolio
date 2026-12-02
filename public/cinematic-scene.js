@@ -15,7 +15,9 @@ export function start(canvas) {
   const finePointer = matchMedia('(hover: hover) and (pointer: fine)').matches;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, alpha: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.25 : 1.75));
+  // A fixed, always-visible background does not need retina-grade pixels to
+  // read well. Cutting DPR is the single biggest GPU saving on this scene.
+  renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1 : 1.5));
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -251,7 +253,13 @@ export function start(canvas) {
     return max > 0 ? THREE.MathUtils.clamp(scrollY / max, 0, 1) : 0;
   };
   const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
-  const onPointer = (e) => { pointer.tx = e.clientX / innerWidth - 0.5; pointer.ty = e.clientY / innerHeight - 0.5; };
+  let lastActivity = performance.now();
+  const onPointer = (e) => {
+    pointer.tx = e.clientX / innerWidth - 0.5;
+    pointer.ty = e.clientY / innerHeight - 0.5;
+    lastActivity = performance.now();
+    resume();
+  };
   if (finePointer) addEventListener('pointermove', onPointer, { passive: true });
 
   const applyLayers = (e, time) => {
@@ -274,7 +282,7 @@ export function start(canvas) {
   addEventListener('resize', resize);
 
   // ---------- One clock ----------
-  let raf = 0, last = 0, running = false;
+  let raf = 0, last = 0, running = false, lastRender = 0;
   const draw = (time, snap) => {
     // Paused or reduced motion: hold a single, authored hero frame.
     const p = snap === 'static' ? 0 : scrollProgress();
@@ -302,22 +310,52 @@ export function start(canvas) {
     cpu.rotation.y = Math.sin(time * 0.00028) * 0.55 * heroWeight;
     renderer.toneMappingExposure = current.exposure;
     renderer.render(scene, camera);
+
+    if (snap) return false;
+    // Keep the clock alive only while something can actually change.
+    return (
+      heroWeight > 0.0005 ||
+      current.pos.distanceToSquared(target.pos) > 1e-4 ||
+      current.look.distanceToSquared(target.look) > 1e-4 ||
+      Math.abs(current.explode - target.explode) > 1e-3 ||
+      Math.abs(current.exposure - target.exposure) > 1e-3 ||
+      Math.abs(pointer.tx - pointer.x) > 1e-3 ||
+      Math.abs(pointer.ty - pointer.y) > 1e-3
+    );
   };
-  const loop = (time) => {
+  function loop(time) {
     raf = 0;
     if (!running) return;
-    draw(time);
+    // While idle (no scroll or pointer input) the turntable is imperceptibly
+    // slow, so 30fps is visually identical and halves background GPU work.
+    const idle = performance.now() - lastActivity > 450;
+    if (idle && time - lastRender < 33) {
+      raf = requestAnimationFrame(loop);
+      return;
+    }
+    lastRender = time;
+    if (draw(time)) raf = requestAnimationFrame(loop);
+    else running = false;
+  }
+  function resume() {
+    if (running || isMotionPaused()) return;
+    running = true;
+    lastRender = 0;
+    last = performance.now();
     raf = requestAnimationFrame(loop);
-  };
+  }
   const sync = () => {
     const shouldRun = !isMotionPaused();
-    if (shouldRun && !running) { running = true; last = performance.now(); draw(last, 'snap'); raf = requestAnimationFrame(loop); }
+    if (shouldRun && !running) { running = true; last = performance.now(); lastRender = 0; draw(last, 'snap'); raf = requestAnimationFrame(loop); }
     if (!shouldRun) { running = false; cancelAnimationFrame(raf); raf = 0; if (!document.hidden) draw(performance.now(), 'static'); }
   };
   const classWatch = new MutationObserver(sync);
   classWatch.observe(root, { attributes: true, attributeFilter: ['class'] });
   document.addEventListener('visibilitychange', sync);
-  addEventListener('resize', () => { if (!running) draw(performance.now(), 'static'); });
+  const onScroll = () => { lastActivity = performance.now(); resume(); };
+  addEventListener('scroll', onScroll, { passive: true });
+  const onResize = () => { if (!running) draw(performance.now(), 'static'); };
+  addEventListener('resize', onResize);
 
   // First frame proves the renderer works before we announce "ready".
   draw(performance.now(), isMotionPaused() ? 'static' : 'snap');
@@ -328,6 +366,8 @@ export function start(canvas) {
     classWatch.disconnect();
     layoutWatch.disconnect();
     removeEventListener('resize', resize);
+    removeEventListener('resize', onResize);
+    removeEventListener('scroll', onScroll);
     removeEventListener('pointermove', onPointer);
     scene.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
     disposables.forEach((d) => d.dispose());

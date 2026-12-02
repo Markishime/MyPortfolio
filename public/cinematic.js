@@ -13,6 +13,25 @@ const bar = document.querySelector('.scroll-progress span');
 const heroInner = document.querySelector('.hero-inner');
 const hero = document.querySelector('.hero');
 const timeline = document.querySelector('.timeline');
+
+// Cache document-space geometry so the scroll handler never reads layout.
+// (offsetHeight/getBoundingClientRect inside a scroll frame causes a forced
+// reflow on every single frame.)
+let heroHeight = 1;
+let timelineTop = 0;
+let timelineHeight = 1;
+function measureLayout() {
+  heroHeight = (hero && hero.offsetHeight) || 1;
+  if (timeline) {
+    const r = timeline.getBoundingClientRect();
+    timelineTop = r.top + scrollY;
+    timelineHeight = r.height || 1;
+  }
+}
+measureLayout();
+addEventListener('load', measureLayout, { once: true });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(measureLayout).catch(() => {});
+
 let scrollQueued = false;
 function onScrollFrame() {
   scrollQueued = false;
@@ -23,8 +42,7 @@ function onScrollFrame() {
 
   // Hero copy drifts up and softens only after the visitor starts leaving it.
   if (heroInner && hero) {
-    const h = hero.offsetHeight || 1;
-    const t = Math.min(1, Math.max(0, scrollY / h));
+    const t = Math.min(1, Math.max(0, scrollY / heroHeight));
     if (paused()) { heroInner.style.translate = ''; heroInner.style.opacity = ''; }
     else {
       heroInner.style.translate = `0 ${(-t * 90).toFixed(1)}px`;
@@ -32,14 +50,26 @@ function onScrollFrame() {
     }
   }
   if (timeline) {
-    const r = timeline.getBoundingClientRect();
-    const t = Math.min(1, Math.max(0, (innerHeight * 0.7 - r.top) / (r.height || 1)));
-    timeline.style.setProperty('--progress', t.toFixed(3));
+    const top = timelineTop - scrollY;
+    if (top < innerHeight && top + timelineHeight > 0) {
+      const t = Math.min(1, Math.max(0, (innerHeight * 0.7 - top) / timelineHeight));
+      timeline.style.setProperty('--progress', t.toFixed(3));
+    }
   }
 }
 const queueScroll = () => { if (!scrollQueued) { scrollQueued = true; requestAnimationFrame(onScrollFrame); } };
+let measureQueued = 0;
+const queueMeasure = () => {
+  if (measureQueued) return;
+  measureQueued = requestAnimationFrame(() => {
+    measureQueued = 0;
+    measureLayout();
+    queueScroll();
+  });
+};
 on(window, 'scroll', queueScroll, { passive: true });
-on(window, 'resize', queueScroll);
+on(window, 'resize', queueMeasure);
+if ('ResizeObserver' in window) new ResizeObserver(queueMeasure).observe(document.body);
 new MutationObserver(queueScroll).observe(root, { attributes: true, attributeFilter: ['class'] });
 onScrollFrame();
 
