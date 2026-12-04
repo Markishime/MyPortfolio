@@ -2,8 +2,8 @@
 
 (() => {
   /* ---------------- AI video showcase ---------------- */
+  // Snapshot of the channel used only if the live feed cannot be reached.
   const LONG_VIDEOS = [
-    { id: "wTdmbLOWvZY", title: "How NVIDIA Went From Gaming Chips to Powering AI (in 60 Seconds)", tag: "Tech explainer" },
     { id: "DZT5-1GVmpg", title: "I Do Love the Smiths… Made with Higgsfield Genjutsu", tag: "AI animation" },
     { id: "f1gazCPoVV0", title: "What If You Needed Surgery 30,000 Years Ago?", tag: "History explainer" },
     { id: "ofBQ4GtGRXw", title: "Why “Just One Video” Turns Into Midnight", tag: "Psychology explainer" },
@@ -11,7 +11,6 @@
     { id: "M91RkLhPvfk", title: "What Was Love & Pleasure Like in Ancient Times?", tag: "History explainer" },
   ];
   const SHORTS = [
-    { id: "GjwffUlqe9U", title: "If You Sneeze, You Teleport (I Ended Up Flying a Plane)" },
     { id: "XWBJyQlJ1cY", title: "The Eiffel Tower Was Built to Be Torn Down?!" },
     { id: "Ja0MSAWnjus", title: "In This Town, You MUST Wave at the Yellow Bus…" },
     { id: "hSpqe-eIgb0", title: "The War That Saved the Leaning Tower of Pisa" },
@@ -23,24 +22,81 @@
     { id: "JjCn2Cb8f5s", title: "Cat Fires His Human For Being Late" },
     { id: "ozwmMqBYaf8", title: "Security Dog Enforces Strict Lobby Access" },
   ];
+  // Curated labels for known uploads; newer uploads fall back to a relative date.
+  const TAGS = {
+    "DZT5-1GVmpg": "AI animation",
+    "f1gazCPoVV0": "History explainer",
+    "ofBQ4GtGRXw": "Psychology explainer",
+    "zNDnXmd9mQ8": "History explainer",
+    "M91RkLhPvfk": "History explainer",
+  };
 
   const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const playIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z" fill="currentColor"/></svg>';
 
-  const card = (video, kind) => `
+  const timeAgo = (iso) => {
+    const then = Date.parse(iso || "");
+    if (!then) return "";
+    const days = Math.floor((Date.now() - then) / 86400000);
+    if (days <= 0) return "New";
+    if (days === 1) return "1 day ago";
+    if (days < 7) return `${days} days ago`;
+    if (days < 30) return `${Math.floor(days / 7)}w ago`;
+    if (days < 365) return `${Math.floor(days / 30)}mo ago`;
+    return `${Math.floor(days / 365)}y ago`;
+  };
+
+  // YouTube titles often end in hashtags; keep the readable part for the card.
+  const displayTitle = (title) => {
+    const cleaned = String(title).replace(/\s*#[\p{L}\p{N}_]+/gu, "").replace(/\s{2,}/g, " ").trim();
+    return cleaned || String(title);
+  };
+
+  // Keep the rail free of identical re-uploads; the newest copy wins.
+  const uniqueByTitle = (videos) => {
+    const seen = new Set();
+    return videos.filter((video) => {
+      const key = displayTitle(video.title).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+
+  const card = (video, kind) => {
+    const tag = video.tag || TAGS[video.id] || timeAgo(video.published);
+    const title = displayTitle(video.title);
+    return `
     <article class="video-card video-card--${kind}">
-      <button class="video-thumb" type="button" data-video="${esc(video.id)}" data-title="${esc(video.title)}" aria-label="Play video: ${esc(video.title)}">
+      <button class="video-thumb" type="button" data-video="${esc(video.id)}" data-title="${esc(title)}" aria-label="Play video: ${esc(title)}">
         <img src="https://i.ytimg.com/vi/${esc(video.id)}/hqdefault.jpg" alt="" loading="lazy" decoding="async" width="480" height="360">
         <span class="video-play">${playIcon}</span>
-        ${video.tag ? `<span class="video-tag">${esc(video.tag)}</span>` : ""}
+        ${tag ? `<span class="video-tag">${esc(tag)}</span>` : ""}
       </button>
-      <h4>${esc(video.title)}</h4>
+      <h4>${esc(title)}</h4>
     </article>`;
+  };
 
   const longGrid = document.querySelector("#video-long");
   const shortsRail = document.querySelector("#video-shorts");
-  if (longGrid) longGrid.innerHTML = LONG_VIDEOS.map((v) => card(v, "long")).join("");
-  if (shortsRail) shortsRail.innerHTML = SHORTS.map((v) => card(v, "short")).join("");
+  const paint = (target, videos, kind) => {
+    if (!target || !videos.length) return;
+    target.innerHTML = videos.map((video) => card(video, kind)).join("");
+  };
+
+  // Paint the snapshot immediately, then replace both rails with live uploads.
+  paint(longGrid, LONG_VIDEOS, "long");
+  paint(shortsRail, SHORTS, "short");
+
+  fetch("/api/youtube", { headers: { accept: "application/json" } })
+    .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+    .then((data) => {
+      const videos = Array.isArray(data.videos) ? data.videos : [];
+      if (!videos.length) return;
+      paint(longGrid, uniqueByTitle(videos.filter((video) => video.kind === "long")), "long");
+      paint(shortsRail, uniqueByTitle(videos.filter((video) => video.kind === "short")), "short");
+    })
+    .catch(() => {});
 
   // Click-to-load player: no third-party iframe until the visitor asks for one.
   document.addEventListener("click", (event) => {
