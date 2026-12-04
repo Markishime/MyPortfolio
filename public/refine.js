@@ -171,6 +171,7 @@
   let facing = 1;
   let raf = 0;
   let running = false;
+  let compact = false;
 
   // Last values written to the DOM, so a resting robot does no layout work.
   let lastWidth = -1;
@@ -218,7 +219,7 @@
 
   function frame() {
     raf = 0;
-    if (document.hidden) {
+    if (compact || document.hidden) {
       running = false;
       return;
     }
@@ -318,13 +319,51 @@
   }
 
   function wake() {
-    if (running || document.hidden) return;
+    if (compact || running || document.hidden) return;
     running = true;
     lastScroll = scrollY;
     raf = requestAnimationFrame(frame);
   }
 
   measure();
+
+  /* Small screens: the robot belongs to the hero composition. Moving it into
+     the anchor lets it inherit the hero parallax and scroll away with the hero,
+     so it can never float over project copy. Desktop keeps the roaming guide. */
+  const compactQuery = matchMedia("(max-width: 900px)");
+  const botHome = bot.parentNode;
+  const setCompact = (next) => {
+    if (next === compact) return;
+    compact = next;
+    if (compact) {
+      running = false;
+      cancelAnimationFrame(raf);
+      raf = 0;
+      bot.classList.remove("is-flying", "is-roaming", "is-talking", "is-left-half", "is-waving");
+      bot.classList.add("is-static", "is-ready");
+      bot.style.transform = "";
+      bot.style.width = "";
+      bot.style.removeProperty("--thrust");
+      if (eyes) eyes.style.transform = "";
+      bot.tabIndex = -1;
+      bot.setAttribute("aria-hidden", "true");
+      anchor.appendChild(bot);
+    } else {
+      bot.classList.remove("is-static");
+      bot.removeAttribute("aria-hidden");
+      bot.removeAttribute("tabindex");
+      botHome.appendChild(bot);
+      started = false;
+      lastTransform = "";
+      lastWidth = -1;
+      measure();
+      wake();
+    }
+  };
+  setCompact(compactQuery.matches);
+  const onCompactChange = (event) => setCompact(event.matches);
+  if (compactQuery.addEventListener) compactQuery.addEventListener("change", onCompactChange);
+  else if (compactQuery.addListener) compactQuery.addListener(onCompactChange);
 
   let measureQueued = 0;
   const queueMeasure = () => {

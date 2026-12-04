@@ -265,6 +265,23 @@
 }
 .bot-companion.is-ready { opacity: 1; }
 .bot-companion:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: 14px; }
+
+/* Small screens: the robot lives in the hero composition instead of floating
+   over the page. It scrolls (and parallaxes) away with the hero. */
+.bot-companion.is-static {
+  position: absolute;
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: auto;
+  width: 100%;
+  opacity: 1;
+  pointer-events: none;
+  cursor: default;
+  transform: none;
+  will-change: auto;
+}
+.bot-companion.is-static .bot-label { display: none; }
 .bot-companion .bot-label { position: absolute; top: 100%; left: 0; right: 0; display: block; transition: opacity .3s ease; }
 .bot-companion.is-flying .bot-label,
 .bot-companion.is-roaming .bot-label { opacity: 0; }
